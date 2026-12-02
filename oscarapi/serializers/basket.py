@@ -76,10 +76,15 @@ class BasketSerializer(serializers.HyperlinkedModelSerializer):
     voucher_discounts = VoucherDiscountSerializer(many=True, required=False)
     owner = serializers.HyperlinkedRelatedField(
         view_name="user-detail",
-        required=False,
-        allow_null=True,
-        queryset=User.objects.all(),
+        read_only=True,
     )
+
+    def validate_status(self, value):
+        if value not in (Basket.OPEN, Basket.SAVED):
+            raise serializers.ValidationError(
+                "Status can only be changed to %s or %s." % (Basket.OPEN, Basket.SAVED)
+            )
+        return value
 
     class Meta:
         model = Basket

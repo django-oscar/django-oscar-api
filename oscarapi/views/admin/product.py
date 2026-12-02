@@ -1,14 +1,22 @@
 # pylint: disable=unbalanced-tuple-unpacking
+import logging
+import warnings
+
 from django.http import Http404
+from django.urls import NoReverseMatch
 from rest_framework import generics
 from rest_framework.exceptions import NotFound
 from rest_framework.views import APIView
 from rest_framework.response import Response
+from rest_framework.reverse import reverse
 
 from oscar.core.loading import get_model
 from oscarapi.utils.loading import get_api_classes, get_api_class
 from oscarapi.utils.exists import construct_id_filter
 from oscarapi.utils.categories import upsert_categories
+from oscarapi.utils.deprecations import RemovedInFutureRelease
+
+logger = logging.getLogger(__name__)
 
 APIAdminPermission = get_api_class("permissions", "APIAdminPermission")
 ProductAttributeSerializer, AttributeOptionGroupSerializer = get_api_classes(
@@ -146,9 +154,43 @@ class CategoryAdminDetail(generics.RetrieveUpdateDestroyAPIView):
 
 
 class CategoryBulkAdminApi(APIView):
+    permission_classes = (APIAdminPermission,)
+    queryset = Category.objects.all()
+
     def get(self, request, *args, **kwargs):
         return Response(Category.dump_bulk(keep_ids=False))
 
     def post(self, request):
         upsert_categories(request.data)
         return self.get(request)
+
+
+class CategoryBulkDeprecatedApi(CategoryBulkAdminApi):
+    """
+    Same as CategoryBulkAdminApi, served from the old ``categories-bulk/`` url.
+    Use ``admin/categories-bulk/`` instead.
+    """
+
+    @staticmethod
+    def successor_url(request):
+        try:
+            return reverse("admin-category-bulk", request=request)
+        except NoReverseMatch:
+            return None
+
+    def initial(self, request, *args, **kwargs):
+        super().initial(request, *args, **kwargs)
+        message = (
+            "%s is deprecated and will be removed in a future version of oscarapi, "
+            "use %s instead" % (request.path, self.successor_url(request))
+        )
+        warnings.warn(message, RemovedInFutureRelease, stacklevel=2)
+        logger.warning(message)
+
+    def finalize_response(self, request, response, *args, **kwargs):
+        response = super().finalize_response(request, response, *args, **kwargs)
+        response["Deprecation"] = "true"
+        successor = self.successor_url(request)
+        if successor:
+            response["Link"] = '<%s>; rel="successor-version"' % successor
+        return response

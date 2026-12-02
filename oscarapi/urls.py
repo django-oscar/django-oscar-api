@@ -115,6 +115,7 @@ StockRecordDetail, PartnerList, PartnerDetail = get_api_classes(
     CategoryAdminList,
     CategoryAdminDetail,
     CategoryBulkAdminApi,
+    CategoryBulkDeprecatedApi,
 ) = get_api_classes(
     "views.admin.product",
     [
@@ -129,6 +130,7 @@ StockRecordDetail, PartnerList, PartnerDetail = get_api_classes(
         "CategoryAdminList",
         "CategoryAdminDetail",
         "CategoryBulkAdminApi",
+        "CategoryBulkDeprecatedApi",
     ],
 )
 
@@ -218,7 +220,9 @@ urlpatterns = [
     path("categories/", CategoryList.as_view(), name="category-list"),
     path("categories/<int:pk>/", CategoryDetail.as_view(), name="category-detail"),
     path(
-        "categories-bulk/", CategoryBulkAdminApi.as_view(), name="admin-category-bulk"
+        "categories-bulk/",
+        CategoryBulkDeprecatedApi.as_view(),
+        name="category-bulk-deprecated",
     ),
     re_path(
         "^categories/(?P<breadcrumbs>.*)/$",
@@ -276,6 +280,11 @@ admin_urlpatterns = [
         "categories/<int:pk>/",
         CategoryAdminDetail.as_view(),
         name="admin-category-detail",
+    ),
+    path(
+        "categories-bulk/",
+        CategoryBulkAdminApi.as_view(),
+        name="admin-category-bulk",
     ),
     re_path(
         r"^categories/(?P<breadcrumbs>.*)/$",

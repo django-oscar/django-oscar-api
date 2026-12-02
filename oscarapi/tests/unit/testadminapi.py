@@ -28,6 +28,15 @@ class AdminAPIDisabledTest(APITest):
         self.response.assertStatusEqual(200)
         self.assertNotIn("admin", self.response.data)
 
+    def test_deprecated_category_bulk_url_is_blocked(self):
+        self.login("admin", "admin")
+        self.response = self.get("category-bulk-deprecated")
+        self.response.assertStatusEqual(403)
+
+        self.client.logout()
+        self.response = self.get("category-bulk-deprecated")
+        self.assertIn(self.response.status_code, (401, 403))
+
     def test_urlconf(self):
         "The admin api urls should not be registered"
         # let's check that by reversing the first one

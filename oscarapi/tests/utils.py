@@ -152,8 +152,7 @@ class ParsedResponse(object):
         self.status_code = response.status_code
         try:
             self.body = response.data
-        # pylint: disable=bare-except
-        except:
+        except AttributeError:
             self.body = None
 
     def __getattr__(self, name):
