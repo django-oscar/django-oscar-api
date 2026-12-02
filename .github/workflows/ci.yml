@@ -39,28 +39,13 @@ jobs:
     strategy:
       fail-fast: true
       matrix:
-        python-version: ["3.8", "3.9", "3.10", "3.11", "3.12", "3.13"]
-        django-version: ["3.2", "4.2", "5.2"]
-        oscar-version: ["3.2", "4.0", "4.1"]
+        python-version: ["3.11", "3.12", "3.13"]
+        django-version: ["5.2", "6.1"]
+        oscar-version: ["4.2"]
         exclude:
-          - python-version: "3.13"
-            django-version: "3.2"
-          - python-version: "3.13"
-            django-version: "4.2"
-          - python-version: "3.12"
-            django-version: "3.2"
-          - python-version: "3.12"
-            django-version: "4.2"
+          # Django 6 needs Python 3.12+
           - python-version: "3.11"
-            django-version: "3.2"
-          - python-version: "3.9"
-            django-version: "5.2"
-          - python-version: "3.8"
-            django-version: "5.2"
-          - python-version: "3.8"
-            oscar-version: "4.0"
-          - python-version: "3.8"
-            oscar-version: "4.1"
+            django-version: "6.1"
     steps:
       - name: Download src dir
         uses: actions/download-artifact@v4

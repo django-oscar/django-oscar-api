@@ -21,6 +21,7 @@ from oscar.test.factories import ProductFactory
 
 from rest_framework import exceptions
 
+from oscarapi.utils.deprecations import RemovedInFutureRelease
 from oscarapi.utils.exists import find_existing_attribute_option_group
 from oscarapi.tests.utils import APITest
 from oscarapi.serializers.fields import CategoryField
@@ -943,8 +944,9 @@ class AdminProductSerializerTest(_ProductSerializerTest):
             instance=product,
         )
         self.assertFalse(ser.is_valid(), "Should fail because of missing code")
-        self.assertDictEqual(
-            ser.errors, {"attributes": [{"code": "This field is required."}]}
+        self.assertEqual(list(ser.errors), ["attributes"])
+        self.assertEqual(
+            str(ser.errors["attributes"][0]["code"]), "This field is required."
         )
 
     def test_switch_product_class(self):
@@ -2400,6 +2402,54 @@ class AdminCategoryApiTest(APITest):
 
 @skipIf(settings.OSCARAPI_BLOCK_ADMIN_API_ACCESS, "Admin API is not enabled")
 class AdminBulkCategoryApiTest(APITest):
+    def setUp(self):
+        super().setUp()
+        self.login("admin", "admin")
+
+    def test_anonymous_cannot_use_bulk_endpoint(self):
+        self.client.logout()
+        data = [{"data": {"code": "anon", "name": "Anon"}, "children": []}]
+
+        self.response = self.get("admin-category-bulk")
+        self.assertIn(self.response.status_code, (401, 403))
+
+        self.response = self.post("admin-category-bulk", manual_data=data)
+        self.assertIn(self.response.status_code, (401, 403))
+        self.assertFalse(Category.objects.filter(code="anon").exists())
+
+    def test_non_staff_cannot_use_bulk_endpoint(self):
+        self.login("nobody", "nobody")
+        data = [{"data": {"code": "nobody", "name": "Nobody"}, "children": []}]
+
+        self.response = self.get("admin-category-bulk")
+        self.response.assertStatusEqual(403)
+
+        self.response = self.post("admin-category-bulk", manual_data=data)
+        self.response.assertStatusEqual(403)
+        self.assertFalse(Category.objects.filter(code="nobody").exists())
+
+    def test_deprecated_bulk_url_still_works(self):
+        data = [{"data": {"code": "old-url", "name": "Old url"}, "children": []}]
+
+        with self.assertWarns(RemovedInFutureRelease):
+            self.response = self.post("category-bulk-deprecated", manual_data=data)
+        self.response.assertStatusEqual(200)
+        self.assertEqual(self.response.headers["Deprecation"], "true")
+        self.assertIn(reverse("admin-category-bulk"), self.response.headers["Link"])
+        self.assertTrue(Category.objects.filter(code="old-url").exists())
+
+    def test_deprecated_bulk_url_requires_admin(self):
+        data = [{"data": {"code": "old-url", "name": "Old url"}, "children": []}]
+
+        self.client.logout()
+        self.response = self.post("category-bulk-deprecated", manual_data=data)
+        self.assertIn(self.response.status_code, (401, 403))
+
+        self.login("nobody", "nobody")
+        self.response = self.post("category-bulk-deprecated", manual_data=data)
+        self.response.assertStatusEqual(403)
+        self.assertFalse(Category.objects.filter(code="old-url").exists())
+
     def test_create_category_tree(self):
         Category.objects.all().delete()
         data = [

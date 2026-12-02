@@ -999,10 +999,8 @@ class BasketTest(APITest):
         self.response.assertStatusEqual(200)
         self.response.assertValueEqual("status", "Open")
 
-        # change status to saved
         url = reverse("basket-detail", args=(self.response["id"],))
-        self.response = self.put(url, status="Frozen")
-        self.response.assertValueEqual("status", "Frozen")
+        Basket.objects.filter(pk=self.response["id"]).update(status=Basket.FROZEN)
 
         self.response = self.get(url)
         self.response.assertStatusEqual(404)
@@ -1014,12 +1012,8 @@ class BasketTest(APITest):
         self.response.assertStatusEqual(200)
         self.response.assertValueEqual("status", "Open")
 
-        # change status to saved
         url = reverse("basket-detail", args=(self.response["id"],))
-        self.response = self.put(
-            url, status="Frozen", session_id="nobody", authenticated=True
-        )
-        self.response.assertValueEqual("status", "Frozen")
+        Basket.objects.filter(pk=self.response["id"]).update(status=Basket.FROZEN)
 
         self.response = self.get(url, session_id="nobody", authenticated=True)
         self.response.assertStatusEqual(404)
@@ -1149,6 +1143,43 @@ class BasketTest(APITest):
         self.assertEqual(Basket.open.count(), 1)
         self.assertEqual(user_basket, Basket.open.first())
 
+    def test_basket_owner_is_read_only_and_status_is_restricted_authenticated(self):
+        "A customer cannot hand their basket to another user or freeze it."
+        self.login("nobody", "nobody")
+        self.response = self.get("api-basket")
+        basket_url = self.response["url"]
+        basket_id = self.response["id"]
+        victim = User.objects.get(username="somebody")
+        victim_url = "http://testserver%s" % reverse("user-detail", args=[victim.pk])
+
+        self.response = self.patch(basket_url, owner=victim_url)
+        self.response.assertStatusEqual(200)
+        self.response = self.patch(basket_url, status="Frozen")
+        self.response.assertStatusEqual(400)
+
+        basket = Basket.objects.get(pk=basket_id)
+        self.assertEqual(basket.owner.username, "nobody")
+        self.assertEqual(basket.status, Basket.OPEN)
+        self.assertFalse(Basket.objects.filter(owner=victim).exists())
+
+    def test_basket_owner_is_read_only_and_status_is_restricted_anonymous(self):
+        "An anonymous visitor cannot assign their basket to a user."
+        self.response = self.get("api-basket")
+        basket_url = self.response["url"]
+        basket_id = self.response["id"]
+        victim = User.objects.get(username="somebody")
+        victim_url = "http://testserver%s" % reverse("user-detail", args=[victim.pk])
+
+        self.response = self.patch(basket_url, owner=victim_url)
+        self.response.assertStatusEqual(200)
+        self.response = self.patch(basket_url, status="Frozen")
+        self.response.assertStatusEqual(400)
+
+        basket = Basket.objects.get(pk=basket_id)
+        self.assertIsNone(basket.owner)
+        self.assertEqual(basket.status, Basket.OPEN)
+        self.assertFalse(Basket.objects.filter(owner=victim).exists())
+
 
 @skipIf(settings.BLOCK_ADMIN_API_ACCESS, "Admin API is enabled")
 class BasketAdminTest(APITest):
@@ -1195,6 +1226,23 @@ class BasketAdminTest(APITest):
         self.login("admin", "admin")
         response = self.client.get(url)
         self.assertEqual(response.status_code, 200)
+
+    def test_admin_can_change_basket_owner_and_status(self):
+        "Admins keep the ability to change owner and status (AdminBasketSerializer)."
+        user = User.objects.get(username="nobody")
+        basket = Basket.objects.create(owner=User.objects.get(username="admin"))
+        self.login("admin", "admin")
+        user_url = "http://testserver%s" % reverse("user-detail", args=[user.pk])
+
+        response = self.client.patch(
+            reverse("admin-basket-detail", args=[basket.pk]),
+            json.dumps({"owner": user_url, "status": Basket.FROZEN}),
+            content_type="application/json",
+        )
+        self.assertEqual(response.status_code, 200, response.content)
+        basket.refresh_from_db()
+        self.assertEqual(basket.owner, user)
+        self.assertEqual(basket.status, Basket.FROZEN)
 
     def test_basket_admin_list_pagination(self):
         """

@@ -1,8 +1,3 @@
-default_app_config = "oscarapi.apps.OscarAPIConfig"
+from importlib import metadata
 
-try:
-    import importlib.metadata as importlib_metadata
-except ImportError:
-    import importlib_metadata as importlib_metadata
-
-version = importlib_metadata.version("django-oscar-api")
+version = metadata.version("django-oscar-api")
