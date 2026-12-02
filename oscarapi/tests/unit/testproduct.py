@@ -944,8 +944,9 @@ class AdminProductSerializerTest(_ProductSerializerTest):
             instance=product,
         )
         self.assertFalse(ser.is_valid(), "Should fail because of missing code")
-        self.assertDictEqual(
-            ser.errors, {"attributes": [{"code": "This field is required."}]}
+        self.assertEqual(list(ser.errors), ["attributes"])
+        self.assertEqual(
+            str(ser.errors["attributes"][0]["code"]), "This field is required."
         )
 
     def test_switch_product_class(self):
