@@ -76,10 +76,16 @@ def find_from_full_slug(breadcrumb_str, separator="/"):
 
 def upsert_categories(data):
     with transaction.atomic():
-        categories_to_update, fields_to_update = _upsert_categories(data)
+        values_by_pk, fields_to_update = _upsert_categories(data)
 
-        if categories_to_update and fields_to_update:
-            Category.objects.bulk_update(categories_to_update, fields_to_update)
+        if values_by_pk and fields_to_update:
+            # Load the categories only now: moving a node can reload instances
+            # that are held in memory, which would discard values set on them.
+            categories = Category.objects.in_bulk(values_by_pk)
+            for pk, values in values_by_pk.items():
+                for key, value in values.items():
+                    setattr(categories[pk], key, value)
+            Category.objects.bulk_update(categories.values(), fields_to_update)
 
         Category.fix_tree()
 
@@ -92,7 +98,7 @@ def _upsert_categories(data, parent_category=None):
         # Set sibling to None if there is a parent category, we want the first category in the data to be added as a first-child of the parent
         sibling = None
 
-    categories_to_update = []
+    values_by_pk = {}
     category_fields_to_update = set()
 
     for cat in data:
@@ -101,11 +107,8 @@ def _upsert_categories(data, parent_category=None):
         try:
             category = Category.objects.get(code=cat["data"]["code"])
 
-            for key, value in cat["data"].items():
-                setattr(category, key, value)
-                category_fields_to_update.add(key)
-
-            categories_to_update.append(category)
+            values_by_pk.setdefault(category.pk, {}).update(cat["data"])
+            category_fields_to_update.update(cat["data"])
         except Category.DoesNotExist:
             # Category with code does not exist, create it on the root or under the parent
             if parent_category:
@@ -133,11 +136,11 @@ def _upsert_categories(data, parent_category=None):
 
         if children:
             # Add children under this category
-            _categories_to_update, _category_fields_to_update = _upsert_categories(
+            _values_by_pk, _category_fields_to_update = _upsert_categories(
                 children, parent_category=category
             )
-            categories_to_update.extend(_categories_to_update)
-            if _category_fields_to_update:
-                category_fields_to_update.update(_category_fields_to_update)
+            for pk, values in _values_by_pk.items():
+                values_by_pk.setdefault(pk, {}).update(values)
+            category_fields_to_update.update(_category_fields_to_update)
 
-    return categories_to_update, category_fields_to_update
+    return values_by_pk, category_fields_to_update
