@@ -91,3 +91,47 @@ parameter. oscarapi will not even try to download it if the image is known::
             }]
         }
     )
+
+Linking products to categories
+------------------------------
+
+The *Admin API* has two fields to link a product to categories:
+
+* ``category_codes`` contains the ``code`` of each category, for example ``["shoes", "sale"]``.
+* ``categories`` contains the full name of each category, for example ``["Clothing > Shoes"]``. Categories that do not exist yet are created.
+
+Prefer ``category_codes`` when you synchronize with an external system. A code stays the same when a category is renamed or moved, and is not tied to a database like an id::
+
+    session.put(
+        "http://127.0.0.1:8000/oscarapi/admin/products/1/",
+        json={
+            "product_class": "t-shirt",
+            "slug": "oscar-t-shirt",
+            "category_codes": ["shoes", "sale"]
+        }
+    )
+
+Which field is used depends on what you send:
+
+============================================  ==========================================================
+Sent                                          Result
+============================================  ==========================================================
+only ``categories``                           the names are used
+only ``category_codes``                       the codes are used
+both                                          the codes are used, the names are ignored and not created
+both, with an empty ``category_codes``        the names are used
+neither                                       the categories of the product do not change
+============================================  ==========================================================
+
+* ``PUT`` replaces the categories of the product. Sending only an empty ``category_codes`` removes all of them.
+* ``PATCH`` adds categories to the product and never removes any.
+* An unknown code results in a ``400`` response and nothing is saved. Categories are never created by code.
+* Codes are case-sensitive. Sending the same code twice has no extra effect.
+* Child products have no categories of their own, they use those of the parent.
+
+Both fields are returned when you retrieve a product. Categories without a code are missing from ``category_codes``.
+
+.. warning::
+  Do not send both fields back after retrieving a product. The ``category_codes`` win, so a change in ``categories`` is ignored, and categories without a code are removed by a ``PUT``. Leave out the field you do not use.
+
+The public API does not have the ``category_codes`` field.

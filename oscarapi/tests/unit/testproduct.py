@@ -876,6 +876,116 @@ class CategoryFieldTest(_ProductSerializerTest):
 
 
 @skipIf(settings.OSCARAPI_BLOCK_ADMIN_API_ACCESS, "Admin API is not enabled")
+class CategoryCodesTest(APITest):
+    fixtures = _ProductSerializerTest.fixtures
+
+    def setUp(self):
+        super().setUp()
+        self.shoes = Category.add_root(name="Shoes", code="shoes")
+        self.shirts = Category.add_root(name="Shirts", code="shirts")
+        self.uncoded = Category.add_root(name="Uncoded")
+        self.product = Product.objects.get(pk=1)
+        self.product.categories.set([self.shoes])
+        self.url = reverse("admin-product-detail", args=(self.product.pk,))
+        self.login("admin", "admin")
+
+    def send(self, method, status_code=200, **data):
+        data.setdefault("product_class", self.product.product_class.slug)
+        data.setdefault("slug", self.product.slug)
+        data.setdefault("structure", self.product.structure)
+        response = getattr(self.client, method)(
+            self.url, json.dumps(data), content_type="application/json"
+        )
+        self.assertEqual(response.status_code, status_code, response.data)
+        return response
+
+    def assertCategories(self, *categories):
+        self.assertCountEqual(self.product.categories.all(), categories)
+
+    def test_get(self):
+        self.product.categories.add(self.uncoded)
+        data = self.client.get(self.url).data
+        self.assertEqual(data["category_codes"], ["shoes"])
+        self.assertCountEqual(data["categories"], ["Shoes", "Uncoded"])
+
+    def test_public_api_has_no_category_codes(self):
+        url = reverse("product-detail", args=(self.product.pk,))
+        data = self.client.get(url).data
+        self.assertIn("categories", data)
+        self.assertNotIn("category_codes", data)
+
+    def test_post(self):
+        response = self.client.post(
+            reverse("admin-product-list"),
+            json.dumps(
+                {
+                    "product_class": self.product.product_class.slug,
+                    "slug": "new-product",
+                    "category_codes": ["shoes", "shirts"],
+                }
+            ),
+            content_type="application/json",
+        )
+        self.assertEqual(response.status_code, 201, response.data)
+        self.assertCountEqual(response.data["category_codes"], ["shoes", "shirts"])
+        self.product = Product.objects.get(slug="new-product")
+        self.assertCategories(self.shoes, self.shirts)
+
+    def test_put_replaces(self):
+        response = self.send("put", category_codes=["shirts"])
+        self.assertEqual(response.data["category_codes"], ["shirts"])
+        self.assertCategories(self.shirts)
+
+    def test_put_empty_codes_removes_all(self):
+        self.send("put", category_codes=[])
+        self.assertCategories()
+
+    def test_put_without_codes_or_names_changes_nothing(self):
+        self.send("put")
+        self.assertCategories(self.shoes)
+
+    def test_patch_adds(self):
+        self.send("patch", category_codes=["shirts"])
+        self.assertCategories(self.shoes, self.shirts)
+
+    def test_repeated_code(self):
+        self.send("put", category_codes=["shirts", "shirts"])
+        self.assertCategories(self.shirts)
+
+    def test_unknown_code(self):
+        response = self.send(
+            "put", 400, slug="changed", category_codes=["shirts", "nope"]
+        )
+        self.assertEqual(list(response.data), ["category_codes"])
+        self.assertIn("nope", str(response.data["category_codes"]))
+        self.assertCategories(self.shoes)
+        self.assertFalse(Product.objects.filter(slug="changed").exists())
+
+    def test_names_only(self):
+        self.send("put", categories=["Shirts", "Brand > New"])
+        self.assertCategories(self.shirts, Category.objects.get(name="New"))
+
+    def test_codes_win_over_names(self):
+        self.send("put", categories=["Brand > New"], category_codes=["shirts"])
+        self.assertCategories(self.shirts)
+        self.assertFalse(Category.objects.filter(name="Brand").exists())
+
+    def test_names_are_used_when_codes_are_empty(self):
+        self.send("put", categories=["Shirts"], category_codes=[])
+        self.assertCategories(self.shirts)
+
+    def test_sending_back_uncoded_categories_keeps_them(self):
+        self.product.categories.set([self.uncoded])
+        data = self.client.get(self.url).data
+        self.send(
+            "put",
+            categories=data["categories"],
+            category_codes=data["category_codes"],
+        )
+        self.assertCategories(self.uncoded)
+
+
+@skipIf(settings.OSCARAPI_BLOCK_ADMIN_API_ACCESS, "Admin API is not enabled")
 class AdminProductSerializerTest(_ProductSerializerTest):
     def test_create_product(self):
         "Products should be created by the serializer if needed"
