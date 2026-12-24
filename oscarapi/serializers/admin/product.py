@@ -1,7 +1,9 @@
 # pylint: disable=W0632
+from collections.abc import Mapping
 
 from django.db import transaction
 from django.template.defaultfilters import slugify
+from django.utils.translation import gettext as _
 
 from rest_framework import serializers
 from rest_framework.exceptions import APIException
@@ -14,6 +16,7 @@ from oscarapi.utils.loading import get_api_classes, get_api_class
 from oscarapi.utils.models import fake_autocreated
 
 Product = get_model("catalogue", "Product")
+Category = get_model("catalogue", "Category")
 ProductClass = get_model("catalogue", "ProductClass")
 ProductAttributeValue = get_model("catalogue", "ProductAttributeValue")
 Option = get_model("catalogue", "Option")
@@ -38,6 +41,26 @@ AdminStockRecordSerializer = get_api_class(
 )
 
 
+class CategoryCodesField(serializers.ListField):
+    "Reads and writes categories by their code, categories without code are left out"
+
+    child = serializers.CharField()
+
+    def to_internal_value(self, data):
+        codes = set(super().to_internal_value(data))
+        categories = list(Category.objects.filter(code__in=codes))
+        unknown = codes - {category.code for category in categories}
+        if unknown:
+            raise serializers.ValidationError(
+                _("Unknown category codes: %(codes)s")
+                % {"codes": ", ".join(sorted(unknown))}
+            )
+        return categories
+
+    def to_representation(self, data):
+        return [category.code for category in data.all() if category.code]
+
+
 class AdminProductSerializer(BaseProductSerializer):
     url = serializers.HyperlinkedIdentityField(view_name="admin-product-detail")
     stockrecords = AdminStockRecordSerializer(many=True, required=False)
@@ -48,9 +71,22 @@ class AdminProductSerializer(BaseProductSerializer):
         required=False,
         queryset=Product.objects.filter(structure=Product.CHILD),
     )
+    category_codes = CategoryCodesField(source="categories", required=False)
 
     class Meta(BaseProductSerializer.Meta):
         exclude = ("product_options",)
+
+    def to_internal_value(self, data):
+        # Must happen before field validation, which creates categories by name.
+        if (
+            isinstance(data, Mapping)
+            and "categories" in data
+            and "category_codes" in data
+        ):
+            ignored = "categories" if data["category_codes"] else "category_codes"
+            data = data.copy()
+            del data[ignored]
+        return super().to_internal_value(data)
 
     def create(self, validated_data):
         attribute_values = validated_data.pop("attribute_values", None)
