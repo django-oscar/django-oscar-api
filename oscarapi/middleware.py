@@ -194,8 +194,8 @@ class ApiBasketMiddleWare(BasketMiddleware, IsApiRequest):
 
             # Delete any surplus cookies
             cookies_to_delete = getattr(request, "cookies_to_delete", [])
-            for cookie_key in cookies_to_delete:
-                response.delete_cookie(cookie_key)
+            for surplus_key in cookies_to_delete:
+                response.delete_cookie(surplus_key)
 
             if not request.user.is_authenticated:
                 response.set_cookie(

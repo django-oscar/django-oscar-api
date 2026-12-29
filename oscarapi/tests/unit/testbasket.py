@@ -2,6 +2,7 @@ import json
 from unittest import skipIf
 
 from unittest.mock import patch
+from django.http import HttpResponse
 from django.test import override_settings
 from django.contrib.auth import get_user_model
 from django.urls import reverse
@@ -9,6 +10,7 @@ from django.urls import reverse
 from oscar.core.loading import get_model
 
 from oscarapi.basket.operations import get_basket, get_user_basket
+from oscarapi.middleware import ApiBasketMiddleWare
 from oscarapi.tests.utils import APITest
 from oscarapi import settings
 
@@ -1378,6 +1380,16 @@ class ApiBasketMiddleWareTest(APITest):
         "partner",
         "option",
     ]
+
+    def test_deleting_surplus_cookie_preserves_basket_cookie_key(self):
+        request = self.client.get(reverse("api-basket")).wsgi_request
+        request.cookies_to_delete = ["old_basket"]
+        middleware = ApiBasketMiddleWare(HttpResponse)
+
+        response = middleware.process_response(request, HttpResponse())
+
+        self.assertEqual(response.cookies["old_basket"]["max-age"], 0)
+        self.assertIn("oscar_open_basket", response.cookies)
 
     def test_basket_login_logout(self):
         self.assertEqual(
